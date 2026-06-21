@@ -1,0 +1,45 @@
+#!/bin/sh
+
+COMMAND="${1}";
+CPUFREQ_POLICY_DIR="/sys/devices/system/cpu/cpufreq";
+
+show_profile() {
+    echo -e "\tGOVERNOR\tPERFORMANCE PREFERENCE\tMINIMUM\t\tCURRENT\t\tMAXIMUM";
+    echo "-------------------------------------------------------------------------------------------";
+
+    for POLICY in $CPUFREQ_POLICY_DIR/*; do
+        EPP=$(cat ${POLICY}/energy_performance_preference);
+
+        if [ "${EPP}" = "balance_performance" ]; then
+            echo -e "CPU$(cat ${POLICY}/affected_cpus):\t$(cat ${POLICY}/scaling_governor)\t${EPP}\t$(cat ${POLICY}/scaling_min_freq)\t\t$(cat ${POLICY}/scaling_cur_freq)\t\t$(cat ${POLICY}/scaling_max_freq)";
+        else
+            echo -e "CPU$(cat ${POLICY}/affected_cpus):\t$(cat ${POLICY}/scaling_governor)\t${EPP}\t\t\t$(cat ${POLICY}/scaling_min_freq)\t\t$(cat ${POLICY}/scaling_cur_freq)\t\t$(cat ${POLICY}/scaling_max_freq)";
+        fi
+    done
+}
+
+set_energy_performance_preference() {
+    EPP="${1}";
+
+    for POLICY in $CPUFREQ_POLICY_DIR/*; do
+        echo "${EPP}" > "${POLICY}/energy_performance_preference";
+    done
+}
+
+case "${COMMAND}" in
+    "show" )
+        show_profile;
+        ;;
+    "power" )
+        set_energy_performance_preference "power";
+        ;;
+    "balance_power" )
+        set_energy_performance_preference "balance_power";
+        ;;
+    "balance_performance" )
+        set_energy_performance_preference "balance_performance";
+        ;;
+    * )
+        show_profile;
+        ;;
+esac

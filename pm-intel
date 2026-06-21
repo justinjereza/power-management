@@ -1,0 +1,64 @@
+#!/bin/sh
+
+CPUFREQ_POLICY_DIR="/sys/devices/system/cpu/cpufreq";
+PSTATE_NO_TURBO_FILE="/sys/devices/system/cpu/intel_pstate/no_turbo";
+
+SCALING_GOVERNOR_POWERSAVE="powersave";
+SCALING_GOVERNOR_PERFORMANCE="performance";
+
+COMMAND="${1}";
+
+[ -z "${COMMAND}" ] && echo "Command required." && exit 1;
+
+set_scaling_governor() {
+    POLICY="${1}";
+    GOVERNOR="${2}";
+
+    echo "${GOVERNOR}" > "${POLICY}/scaling_governor";
+}
+
+print_profile() {
+    for POLICY in ${CPUFREQ_POLICY_DIR}/*; do
+        #CPU="CPU$(echo ${POLICY} | sed 's,^.*\(.\)$,\1,')";
+        CPU="CPU $(cat ${POLICY}/affected_cpus)";
+        echo -e "-----\n${CPU}\n-----";
+        echo "Energy Performance Preference: $(cat ${POLICY}/energy_performance_preference)";
+        echo "Scaling Governor: $(cat ${POLICY}/scaling_governor)";
+        echo "Scaling Min Frequency: $(cat ${POLICY}/scaling_min_freq)";
+        echo "Scaling Max Frequency: $(cat ${POLICY}/scaling_max_freq)";
+        echo "Scaling Current Frequency: $(cat ${POLICY}/scaling_cur_freq)";
+    done
+    echo -e "=====\nPSTATE_NO_TURBO: $(cat ${PSTATE_NO_TURBO_FILE})\n";
+}
+
+powersave_profile() {
+    #echo "1" > "${PSTATE_NO_TURBO_FILE}";
+
+    for POLICY in ${CPUFREQ_POLICY_DIR}/*; do
+        set_scaling_governor "${POLICY}" "${SCALING_GOVERNOR_POWERSAVE}";
+    done
+}
+
+performance_profile() {
+    echo "0" > "${PSTATE_NO_TURBO_FILE}";
+
+    for POLICY in ${CPUFREQ_POLICY_DIR}/*; do
+        set_scaling_governor "${POLICY}" "${SCALING_GOVERNOR_PERFORMANCE}";
+        cat "${POLICY}/cpuinfo_max_freq" > "${POLICY}/scaling_max_freq";
+    done
+}
+
+case "${COMMAND}" in
+    "print" )
+        print_profile;
+        ;;
+    "powersave" )
+        powersave_profile;
+        ;;
+    "performance" )
+        performance_profile;
+        ;;
+    * )
+        >&2 echo "Invalid command.";
+        exit 1;
+esac

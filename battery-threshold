@@ -1,0 +1,102 @@
+#!/bin/sh
+
+COMMAND="$1";
+BATTERY_DIR="/sys/class/power_supply/BAT0";
+
+declare -A PROFILES=(["lifespan"]="40 50" ["conservative"]="70 80" ["balanced"]="85 90" ["runtime"]="90 95" ["maximum"]="95 100" ["disabled"]="0 100");
+
+check_root() {
+    [ $(id -u) -ne 0 ] && >&2 echo "Root permissions are required to execute this command." && exit 1;
+}
+
+read_start_threshold() {
+    echo -n "$(cat ${BATTERY_DIR}/charge_start_threshold)";
+}
+
+read_stop_threshold() {
+    echo -n "$(cat ${BATTERY_DIR}/charge_stop_threshold)";
+}
+
+read_thresholds() {
+    echo -n "$(read_start_threshold) $(read_stop_threshold)";
+}
+
+show_profiles() {
+    echo -e "\n\e[1mAVAILABLE PROFILES\e[0m";
+    echo "------------------";
+    for PROFILE in "${!PROFILES[@]}"; do
+        read PROFILE_START PROFILE_STOP <<< "${PROFILES[$PROFILE]}";
+        echo -e "$PROFILE  \t: ${PROFILE_START}% to ${PROFILE_STOP}%";
+    done
+    echo;
+}
+
+show_info() {
+    read CURRENT_START CURRENT_STOP <<< $(read_thresholds);
+    echo -e "\e[1mBATTERY INFO\e[0m";
+    echo "------------";
+    echo -e "Status\t\t\t: $(cat ${BATTERY_DIR}/status)";
+    echo -e "Capacity\t\t: $(cat ${BATTERY_DIR}/capacity)%";
+    echo -e "Cycle count\t\t: $(cat ${BATTERY_DIR}/cycle_count)";
+    echo -e "Charge start\t\t: ${CURRENT_START}%";
+    echo -e "Charge stop\t\t: ${CURRENT_STOP}%";
+    echo -e "Energy now\t\t: $(cat ${BATTERY_DIR}/energy_now)";
+    echo -e "Energy full / design\t: $(cat ${BATTERY_DIR}/energy_full) / $(cat ${BATTERY_DIR}/energy_full_design)\n";
+}
+
+show_default() {
+    >&2 echo -e "\n\e[2mUsage:\e[0m $(basename $0) [ profiles | \e[4mprofile_name\e[0m ]\n";
+    show_info;
+}
+
+set_start_threshold() {
+    TARGET_START="$1";
+    CURRENT_START="$(read_start_threshold)";
+    # echo "SET START: ${CURRENT_START} -> ${TARGET_START}";
+    [ "${CURRENT_START}" -ne "${TARGET_START}" ] && echo "${TARGET_START}" > "${BATTERY_DIR}/charge_start_threshold";
+}
+
+set_stop_threshold() {
+    TARGET_STOP="$1";
+    CURRENT_STOP="$(read_stop_threshold)";
+    # echo "SET STOP: ${CURRENT_STOP} -> ${TARGET_STOP}";
+    [ "${CURRENT_STOP}" -ne "${TARGET_STOP}" ] && echo "${TARGET_STOP}" > "${BATTERY_DIR}/charge_stop_threshold";
+}
+
+set_thresholds() {
+    check_root;
+
+    PROFILE="$1";
+    read TARGET_START TARGET_STOP <<< "${PROFILES[${PROFILE}]}";
+    if [ -n "${TARGET_START}" ] && [ -n "${TARGET_STOP}" ] && [ "${TARGET_START}" -lt "${TARGET_STOP}" ]; then
+        # read CURRENT_START CURRENT_STOP <<< $(read_thresholds);
+        CURRENT_STOP="$(read_stop_threshold)";
+        if [ "${TARGET_START}" -lt "${CURRENT_STOP}" ]; then
+            set_start_threshold "${TARGET_START}";
+            set_stop_threshold "${TARGET_STOP}";
+        else
+            set_stop_threshold "${TARGET_STOP}";
+            set_start_threshold "${TARGET_START}";
+        fi
+        echo -e "\nProfile '\e[1m${PROFILE}\e[0m' set.\n";
+        show_info;
+    else
+        show_default;
+    fi
+}
+
+case "${!PROFILES[@]}" in
+    *"${COMMAND}"* )
+        [ -z "${COMMAND}" ] && show_default || set_thresholds "${COMMAND}";
+        ;;
+    * )
+        case "${COMMAND}" in
+            "profiles" )
+                show_profiles;
+                ;;
+            * )
+                show_default;
+                ;;
+        esac
+        ;;
+esac
